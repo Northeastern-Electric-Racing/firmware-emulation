@@ -129,6 +129,9 @@ container that stopped early, a board that never printed a firmware line, no Zen
 ethernet init fails today, and that is expected. Known gap: a board that hangs (stops logging without
 resetting) still passes. `logs/summary.txt` lists every check.
 
+In CI the logs are the run's `emulation-smoke-logs` artifact (kept 14 days). A run takes about 3 minutes with
+warm caches and about 13 minutes cold (mostly the Calypso image and the firmware builds).
+
 ## Adding a board
 
 Copy a board service in `compose.yaml` (e.g. `shepherd-3`) and give it its own
