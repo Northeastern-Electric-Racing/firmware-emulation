@@ -42,8 +42,11 @@ emulation, triggers from every project's `develop`, and an AI-written report of 
 ## Decided
 
 - Submodules use HTTPS URLs (`.gitmodules`); all five repos are public, so checkout needs no token.
-- `vcan` is installed during the job (`linux-modules-extra-$(uname -r)`, then the existing `./docker/start`
-  creates `vcan0`). First thing to prove on a runner; if the kernel won't load it, revisit.
+- `vcan` needs no install: it ships in the base `linux-modules-*` package of both kernels GitHub's
+  `ubuntu-latest` runners boot (`7.0.0-*-azure` and `7.0.0-*-aws`; there is no `linux-modules-extra` for the aws
+  one, so don't install it). Proven by a probe on 6 runners (5 azure, 1 aws): the existing privileged-container
+  path in `./docker/start` created `vcan0` and a frame round-tripped through `cansend`/`candump` on every one.
+  Install `can-utils` only if the checks need it.
 - Triggers for now: nightly `schedule`, `workflow_dispatch`, and push to `firmware-emulation`'s default branch.
 
 ## My calls (correct me)
