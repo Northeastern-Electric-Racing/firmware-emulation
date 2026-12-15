@@ -1,0 +1,73 @@
+# Runs the whole emulation (cerberus-3, shepherd-3, lightning in Renode, Calypso, zenohd) for 30 s and fails on
+# clear crashes. Same script as locally: ci/smoke-run (see docker/README.md, "Smoke run (CI)").
+name: Emulation smoke run
+
+on:
+  schedule:
+    - cron: "0 7 * * *" # nightly, ~02:00/03:00 Boston
+  workflow_dispatch:
+  push:
+
+concurrency:
+  group: emulation-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # Rust comes from each workspace's rust-toolchain.toml (rustup installs it on the first cargo call).
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            h5-projects-rs/target
+            RulesBoards/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('h5-projects-rs/Cargo.lock', 'RulesBoards/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      # Images are built here with a GitHub Actions layer cache and loaded into Docker under the tags
+      # docker/compose.yaml uses; ci/smoke-run --no-build then uses them as they are. zenohd is pulled.
+      - uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Build the Renode image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: docker
+          file: docker/Dockerfile
+          tags: ner-renode:1.17.1-20261213
+          load: true
+          cache-from: type=gha,scope=renode
+          cache-to: type=gha,scope=renode,mode=max
+
+      - name: Build the Calypso image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: Calypso
+          file: docker/calypso.Dockerfile
+          tags: ner-calypso:local
+          load: true
+          cache-from: type=gha,scope=calypso
+          cache-to: type=gha,scope=calypso,mode=max
+
+      - name: Smoke run
+        run: ci/smoke-run --build-fw --no-build
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: emulation-smoke-logs
+          path: logs/
+          retention-days: 14
+          if-no-files-found: warn

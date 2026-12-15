@@ -85,4 +85,4 @@ expect "no containers.txt" "$d" 1
 "$check" > "$tmp/out" 2>&1
 if [[ $? == 2 ]]; then echo "ok - usage"; else echo "not ok - usage"; failures=$((failures + 1)); fi
 
-[[ $failures == 0 ]] && echo "all passed" || { echo "$failures failed"; exit 1; }
+if [[ $failures == 0 ]]; then echo "all passed"; else echo "$failures failed"; exit 1; fi
