@@ -1,0 +1,18 @@
+[submodule "h5-projects-rs"]
+	path = h5-projects-rs
+	url = https://github.com/Northeastern-Electric-Racing/h5-projects-rs.git
+	branch = renode
+[submodule "RulesBoards"]
+	path = RulesBoards
+	url = https://github.com/Northeastern-Electric-Racing/RulesBoards.git
+	branch = renode
+[submodule "Calypso"]
+	path = Calypso
+	url = https://github.com/Northeastern-Electric-Racing/Calypso.git
+[submodule "mqttui"]
+	path = mqttui
+	url = https://github.com/Northeastern-Electric-Racing/mqttui.git
+[submodule "firmware-rs"]
+	path = firmware-rs
+	url = https://github.com/Northeastern-Electric-Racing/firmware-rs.git
+	branch = renode

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Wrapper around `docker compose` for the Renode board containers.
+# Sets EMU_ROOT (this checkout) and the firmware workspaces H5_ROOT / RULES_ROOT, which are mounted at the
+# same paths inside the containers.
+#
+#   ./docker/sim build                  # build the Renode image
+#   ./docker/sim up cerberus-3          # run a board (Ctrl-C stops it)
+#   ./docker/sim up -d cerberus-3 && ./docker/sim logs -f cerberus-3
+#   ./docker/sim down
+#
+# Options are environment variables, e.g. CAN_IF= ./docker/sim up cerberus-3 (no CAN bridge),
+# CERBERUS_TAP=renode-tap0 ./docker/sim up cerberus-3, DECODE_LOGS=0 ./docker/sim up cerberus-3.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export EMU_ROOT="$(cd "$here/.." && pwd)"
+# Firmware workspaces: the submodules by default. Point them at another checkout with
+# H5_ROOT=/path/to/h5-projects-rs or RULES_ROOT=/path/to/RulesBoards (absolute paths).
+export H5_ROOT="$(cd "${H5_ROOT:-$EMU_ROOT/h5-projects-rs}" && pwd)"
+export RULES_ROOT="$(cd "${RULES_ROOT:-$EMU_ROOT/RulesBoards}" && pwd)"
+exec docker compose -f "$here/compose.yaml" "$@"
