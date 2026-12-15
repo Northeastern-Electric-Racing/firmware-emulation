@@ -34,7 +34,9 @@ done
 [[ "$duration" =~ ^[0-9]+$ && $duration -ge 1 ]] || { echo "--duration must be a whole number of seconds" >&2; exit 2; }
 capture=$(( duration < 10 ? duration : 10 ))
 
-mapfile -t boards < <("$sim" config --services)
+boards_list="$(COMPOSE_PROFILES='' "$sim" config --services)"
+mapfile -t boards <<< "$boards_list"
+[[ -n "$boards_list" ]] || { echo "error: no boards in docker/compose.yaml" >&2; exit 2; }
 containers=(zenohd calypso "${boards[@]}")
 
 running=()
@@ -52,13 +54,17 @@ down
 trap down EXIT
 
 mkdir -p "$out"
-rm -f "$out"/*.log "$out"/containers.txt "$out"/zenoh-capture.txt "$out"/summary.txt
+rm -f "$out"/*.log "$out"/containers.txt "$out"/zenoh-capture.txt "$out"/summary.txt "$out"/start.txt
 
 echo "==> starting the emulation"
-"$root/docker/start" "${start_args[@]}"
+start_rc=0
+"$root/docker/start" "${start_args[@]}" || start_rc=$?
+# Keep going: whatever did start still has logs worth saving, and smoke-check reports start.txt.
+[[ $start_rc == 0 ]] || echo "./docker/start exited $start_rc (see the job log above)" > "$out/start.txt"
 
-echo "==> waiting for ${containers[*]}"
-for _ in $(seq 120); do
+all=2
+[[ $start_rc == 0 ]] && echo "==> waiting for ${containers[*]}"
+[[ $start_rc == 0 ]] && for _ in $(seq 120); do
     all=1
     for c in "${containers[@]}"; do
         s="$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null || echo missing)"

@@ -119,12 +119,15 @@ to `logs/`, stops everything, and checks the result with `ci/smoke-check`. CI ru
 ci/smoke-run                          # or --build-fw to build the firmware first, --duration 60, --out DIR
 ci/smoke-check logs/                  # re-check a saved run (e.g. a CI artifact)
 ci/test/smoke-check.test.sh           # tests for the check itself
+ci/test/smoke-run.test.sh             # tests for smoke-run that need no running emulation
 ```
 
-A run fails on a panic in a board log, a Renode error, a container that stopped early, a board that never
-printed a firmware line, or no Zenoh samples. Firmware `ERROR`/`WARN` lines don't fail it: the emulated VCU
-is FAULTED and ethernet init fails today, and that is expected. Known gap: a board that hangs or hard-faults
-without printing a panic still passes. `logs/summary.txt` lists every check.
+A run fails on a panic in a board log, a board that reset (these boards crash by resetting: a `HardFault:`
+or `Recovered crash record` line, or the firmware's uptime timestamp starting over), a Renode error, a
+container that stopped early, a board that never printed a firmware line, no Zenoh samples, or
+`./docker/start` failing. Firmware `ERROR`/`WARN` lines don't fail it: the emulated VCU is FAULTED and
+ethernet init fails today, and that is expected. Known gap: a board that hangs (stops logging without
+resetting) still passes. `logs/summary.txt` lists every check.
 
 ## Adding a board
 

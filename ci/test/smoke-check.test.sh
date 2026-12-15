@@ -45,8 +45,8 @@ d=$(good good); expect "good" "$d" 0 "RESULT: PASS"
 
 d=$(good normal)
 echo "[cerberus-3] 10.500183 ERROR Failed to initialize ethernet: ConnectionError" >> "$d/cerberus-3.log"
-echo "[cerberus-3] 996.000091 WARN  Critical fault triggered! BMS_CAN_MONITOR_FAULT" >> "$d/cerberus-3.log"
 echo "[cerberus-3] 12.0 ERROR Error handling NERO command" >> "$d/cerberus-3.log"
+echo "[cerberus-3] 996.000091 WARN  Critical fault triggered! BMS_CAN_MONITOR_FAULT" >> "$d/cerberus-3.log"
 expect "normal firmware errors pass" "$d" 0 "RESULT: PASS"
 
 d=$(good panic)
@@ -81,6 +81,27 @@ expect "missing capture" "$d" 1 "FAIL zenoh: no samples"
 d=$(good nocontainers)
 rm "$d/containers.txt"
 expect "no containers.txt" "$d" 1
+
+d=$(good hardfault)
+echo "[shepherd-3] 4.1 ERROR HardFault: PreciseBusFault at 0x20000000" >> "$d/shepherd-3.log"
+expect "hardfault line" "$d" 1 "FAIL reset: shepherd-3"
+
+d=$(good recovered)
+echo "[shepherd-3] 0.000100 WARN  Recovered crash record from previous boot: HardFault" >> "$d/shepherd-3.log"
+expect "crash record after reboot" "$d" 1 "FAIL reset: shepherd-3"
+
+# cerberus-3 and lightning reset silently on HardFault: the uptime timestamp starts over.
+d=$(good reboot)
+echo "[lightning] 0.000000 DEBUG I'm not dead yet" >> "$d/lightning.log"
+expect "silent reset (timestamp back to 0)" "$d" 1 "FAIL reset: lightning"
+
+d=$(good noboards)
+printf '%s\n' "zenohd running 0" "calypso running 0" > "$d/containers.txt"
+expect "no boards listed" "$d" 1 "FAIL containers: no boards"
+
+d=$(good nozenohd)
+sed -i '/^zenohd /d' "$d/containers.txt"
+expect "zenohd not listed" "$d" 1 "FAIL container: zenohd not listed"
 
 "$check" > "$tmp/out" 2>&1
 if [[ $? == 2 ]]; then echo "ok - usage"; else echo "not ok - usage"; failures=$((failures + 1)); fi

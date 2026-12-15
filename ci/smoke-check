@@ -8,10 +8,14 @@
 #                       (status from docker inspect: running, exited, ...; or "missing" with exit code "-")
 #   <name>.log          each container's log
 #   zenoh-capture.txt   a few seconds of zenohd's REST event stream (SSE)
+#   start.txt           only when ./docker/start itself failed (written by ci/smoke-run)
 #
-# The run fails only on: a panic in a board log, a Renode error, a container that isn't running at the end,
-# a board that never printed a firmware line, or no Zenoh samples. Firmware ERROR/WARN lines are normal
-# today (e.g. the VCU's faults, ethernet init) and don't fail the run.
+# The run fails only on: a panic in a board log, a board that reset (these boards crash by resetting:
+# cerberus-3 and lightning reset silently on HardFault, shepherd-3 logs "HardFault:" first and
+# "Recovered crash record" after; a reset shows as the uptime timestamp starting over), a Renode error, a
+# container that isn't running at the end, a board that never printed a firmware line, no Zenoh samples,
+# or ./docker/start failing. Firmware ERROR/WARN lines are normal today (e.g. the VCU's faults, ethernet
+# init) and don't fail the run.
 #
 # Writes LOGDIR/summary.txt (one PASS/FAIL line per check, then RESULT: PASS|FAIL), prints it, and exits
 # 0 on pass, 1 on fail, 2 on a usage error.
@@ -25,7 +29,10 @@ failed=0
 pass() { echo "PASS $*" >> "$summary"; }
 fail() { echo "FAIL $*" >> "$summary"; failed=1; }
 
+[[ -f "$dir/start.txt" ]] && fail "start: $(head -1 "$dir/start.txt")"
+
 boards=()
+listed=()
 if [[ -f "$dir/containers.txt" ]]; then
     while read -r name status code; do
         [[ -n "$name" ]] || continue
@@ -34,8 +41,13 @@ if [[ -f "$dir/containers.txt" ]]; then
             missing) fail "container: $name missing" ;;
             *)       fail "container: $name $status ($code)" ;;
         esac
+        listed+=("$name")
         [[ "$name" == zenohd || "$name" == calypso ]] || boards+=("$name")
     done < "$dir/containers.txt"
+    for c in zenohd calypso; do
+        [[ " ${listed[*]} " == *" $c "* ]] || fail "container: $c not listed"
+    done
+    [[ ${#boards[@]} -gt 0 ]] || fail "containers: no boards listed"
 else
     fail "containers: containers.txt not found"
 fi
@@ -46,18 +58,28 @@ for b in "${boards[@]}"; do
         fail "boot: $b has no log"
         continue
     fi
-    if grep -q 'panicked at' "$log"; then
-        fail "panic: $b: $(grep -m1 'panicked at' "$log")"
+    if grep -aq 'panicked at' "$log"; then
+        fail "panic: $b: $(grep -a -m1 'panicked at' "$log")"
     else
         pass "panic: $b none"
     fi
-    if grep -Eq '^\[[0-9:.]+\] \[ERROR\]' "$log"; then
-        fail "renode-error: $b: $(grep -m1 -E '^\[[0-9:.]+\] \[ERROR\]' "$log")"
+    if grep -aEq '^\[[0-9:.]+\] \[ERROR\]' "$log"; then
+        fail "renode-error: $b: $(grep -a -m1 -E '^\[[0-9:.]+\] \[ERROR\]' "$log")"
     else
         pass "renode-error: $b none"
     fi
+    # A reset: a crash message, or the firmware's uptime timestamp going backwards.
+    reset=$(grep -a -m1 -E 'HardFault:|Recovered crash record' "$log" || true)
+    [[ -n "$reset" ]] || reset=$(awk -v p="[$b]" '$1 == p && $2 ~ /^[0-9]+\.[0-9]+$/ {
+            if (seen && $2 + 0 < last) { print "uptime went from " last " back to " $2 ": " $0; exit }
+            last = $2 + 0; seen = 1 }' "$log")
+    if [[ -n "$reset" ]]; then
+        fail "reset: $b: $reset"
+    else
+        pass "reset: $b none"
+    fi
     # Firmware (defmt) lines look like "[cerberus-3] 0.500244 INFO  ..."
-    lines=$(grep -Ec "^\[$b\] [0-9]+\.[0-9]+ " "$log" || true)
+    lines=$(grep -aEc "^\[$b\] [0-9]+\.[0-9]+ " "$log" || true)
     if [[ $lines -gt 0 ]]; then
         pass "boot: $b $lines firmware log lines"
     else
@@ -66,7 +88,7 @@ for b in "${boards[@]}"; do
 done
 
 samples=0
-[[ -f "$dir/zenoh-capture.txt" ]] && samples=$(grep -c '^data:' "$dir/zenoh-capture.txt" || true)
+[[ -f "$dir/zenoh-capture.txt" ]] && samples=$(grep -ac '^data:' "$dir/zenoh-capture.txt" || true)
 if [[ $samples -gt 0 ]]; then
     pass "zenoh: $samples samples"
 else
