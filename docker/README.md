@@ -108,6 +108,24 @@ is a ready config. Scouting is off everywhere, so the emulated car never mixes w
 
 Calypso's own logs (`./docker/sim logs -f calypso`) print the decode rate every 3 s; `CALYPSO_LOG=debug` for more.
 
+## Smoke run (CI)
+
+`ci/smoke-run` starts everything, lets it run for 30 s, saves every container's log and 10 s of Zenoh traffic
+to `logs/`, stops everything, and checks the result with `ci/smoke-check`. CI runs the same script
+(`.github/workflows/emulation-smoke.yml`: nightly, on every push, and by hand from the Actions tab).
+
+```bash
+./docker/sim --profile zenoh down     # it refuses to run while the emulation is already up
+ci/smoke-run                          # or --build-fw to build the firmware first, --duration 60, --out DIR
+ci/smoke-check logs/                  # re-check a saved run (e.g. a CI artifact)
+ci/test/smoke-check.test.sh           # tests for the check itself
+```
+
+A run fails on a panic in a board log, a Renode error, a container that stopped early, a board that never
+printed a firmware line, or no Zenoh samples. Firmware `ERROR`/`WARN` lines don't fail it: the emulated VCU
+is FAULTED and ethernet init fails today, and that is expected. Known gap: a board that hangs or hard-faults
+without printing a panic still passes. `logs/summary.txt` lists every check.
+
 ## Adding a board
 
 Copy a board service in `compose.yaml` (e.g. `shepherd-3`) and give it its own

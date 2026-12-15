@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# One smoke run of the whole emulation, the same locally and in CI:
+# start everything, let it run, capture Zenoh and every container's log, tear down, check.
+#
+#   ci/smoke-run                          # images built if needed, firmware must already be built
+#   ci/smoke-run --build-fw               # build the firmware first (cargo build --release --features renode)
+#   ci/smoke-run --no-build               # use the images already in Docker (CI loads them itself)
+#   ci/smoke-run --duration 60            # seconds to run once everything is up (default 30)
+#   ci/smoke-run --out /tmp/run1          # where the logs go (default <repo>/logs, emptied first)
+#
+# The last min(10, duration) seconds are a capture of zenohd's REST event stream. The result is
+# ci/smoke-check's (see there for what fails a run); exit 3 means the emulation was already running, and
+# nothing was touched. Stop it first: ./docker/sim --profile zenoh down
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$here/.." && pwd)"
+sim="$root/docker/sim"
+
+duration=30
+out="$root/logs"
+start_args=(-d)
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --build-fw)  start_args+=(--build-fw) ;;
+        --no-build)  start_args+=(--no-build) ;;
+        --duration)  duration="${2:?--duration needs seconds}"; shift ;;
+        --out)       out="${2:?--out needs a directory}"; shift ;;
+        -h|--help)   sed -n '2,13p' "$0"; exit 0 ;;
+        *)           echo "unknown option: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+[[ "$duration" =~ ^[0-9]+$ && $duration -ge 1 ]] || { echo "--duration must be a whole number of seconds" >&2; exit 2; }
+capture=$(( duration < 10 ? duration : 10 ))
+
+mapfile -t boards < <("$sim" config --services)
+containers=(zenohd calypso "${boards[@]}")
+
+running=()
+for c in "${containers[@]}"; do
+    [[ "$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null || true)" == running ]] && running+=("$c")
+done
+if [[ ${#running[@]} -gt 0 ]]; then
+    echo "error: the emulation is already running (${running[*]}). Stop it first: ./docker/sim --profile zenoh down" >&2
+    exit 3
+fi
+
+down() { COMPOSE_PROFILES=zenoh "$sim" down --timeout 5 >/dev/null 2>&1 || true; }
+# Leftover stopped containers would be restarted with their old logs; start clean.
+down
+trap down EXIT
+
+mkdir -p "$out"
+rm -f "$out"/*.log "$out"/containers.txt "$out"/zenoh-capture.txt "$out"/summary.txt
+
+echo "==> starting the emulation"
+"$root/docker/start" "${start_args[@]}"
+
+echo "==> waiting for ${containers[*]}"
+for _ in $(seq 120); do
+    all=1
+    for c in "${containers[@]}"; do
+        s="$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null || echo missing)"
+        case "$s" in
+            running) ;;
+            created|restarting) all=0 ;;
+            *) all=2; break ;;              # exited/dead/missing: stop waiting, the check reports it
+        esac
+    done
+    [[ $all == 0 ]] || break
+    sleep 1
+done
+
+if [[ $all == 1 ]]; then
+    echo "==> running for ${duration}s (Zenoh capture in the last ${capture}s)"
+    sleep $(( duration - capture ))
+    curl -sN -H 'Accept: text/event-stream' --max-time "$capture" 'http://localhost:8000/**' \
+        > "$out/zenoh-capture.txt" || true
+else
+    echo "==> a container stopped or never started; collecting logs"
+fi
+
+for c in "${containers[@]}"; do
+    if s="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$c" 2>/dev/null)"; then
+        echo "$c $s"
+        docker logs "$c" > "$out/$c.log" 2>&1 || true
+    else
+        echo "$c missing -"
+    fi
+done > "$out/containers.txt"
+
+echo "==> stopping the emulation"
+down
+trap - EXIT
+
+echo "==> checking (logs in $out)"
+exec "$here/smoke-check" "$out"
