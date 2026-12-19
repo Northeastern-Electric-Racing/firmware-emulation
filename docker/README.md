@@ -108,6 +108,48 @@ is a ready config. Scouting is off everywhere, so the emulated car never mixes w
 
 Calypso's own logs (`./docker/sim logs -f calypso`) print the decode rate every 3 s; `CALYPSO_LOG=debug` for more.
 
+## Cockpit (NERO as the driver's view)
+
+```bash
+./docker/cockpit             # emulation + zenohui terminal + NERO window; closing NERO stops the emulation
+./docker/cockpit --keep      # leave the emulation running afterwards
+./docker/cockpit --build-fw  # other options go to ./docker/start -d
+```
+
+Needs NERO built from `Nero-2.0` (`$NERO_ROOT`, default `../Nero-2.0`; binary `NERODevelopment/build/NEROApp`).
+It runs NERO with `NERO_COCKPIT=1 NERO_CAN_IF=vcan0` and no `HOST`/`ZENOH_CONFIG`: one window with NERO in the
+middle (keyboard = steering wheel) and the lights around it. See `./docker/cockpit -h` for the test seams.
+Refuses while NERO's mock stack (`nero-siren-dev`) runs: same Zenoh ports.
+
+| Light | Reads |
+|---|---|
+| CAN | cerberus-3 GPIOG ODR bit 15 (PG15, MCU fault, active low); lit at boot (`CAN_INCOMING_FAULT`) |
+| BMS | shepherd-3 PG15 (active low); lit at boot too: the emulated BMS boots Faulted. The off state hasn't been seen live |
+| Lightning green / red | lightning PA3 / PA4 (`sysbus.gpioA.greenLed` / `redLed`), high = on; green solid, red blinks at 2 Hz |
+| TSMS (amber) | `VCU/CarState/tsms` over Zenoh, blinks while non-zero |
+
+The pins are read over the Renode monitors (`NERO_RENODE_MONITORS`, default
+`cerberus-3=localhost:1234,shepherd-3=localhost:1235,lightning=localhost:1236`). For the single-Renode car mode
+(`docker/car-speed`) set, before launching:
+
+```bash
+export NERO_RENODE_MONITORS=cerberus-3=localhost:1234,shepherd-3=localhost:1234,lightning=localhost:1234
+```
+
+NERO holds one connection per monitor port while it runs. Renode serves one monitor client at a time: `nc` to
+1234-1236 gets no reply until NERO closes (use `--keep` and close NERO first, or run without cockpit mode).
+
+Lightning stays dark until it has seen a BMS frame and an IMD frame, and nothing sends the IMD frame yet. Until
+the IMD mock exists, make it move by hand (wait more than 5 s after it boots):
+
+```bash
+cansend vcan0 037#0000000000000000; cansend vcan0 0000001E#00   # 3 green LEDs, solid
+cansend vcan0 0000001E#80                                       # BMS fault: 3 red LEDs, blinking (latched)
+```
+
+NERO's cockpit unit tests: `cmake -DNERO_BUILD_TESTS=ON` in `Nero-2.0/NERODevelopment`, build, then `ctest`.
+The launcher's own tests: `ci/test/cockpit.test.sh`.
+
 ## Smoke run (CI)
 
 `ci/smoke-run` starts everything, lets it run for 30 s, saves every container's log and 10 s of Zenoh traffic
