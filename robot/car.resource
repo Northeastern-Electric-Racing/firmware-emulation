@@ -36,3 +36,26 @@ MCU Fault Pin Should Go
     IF    '${ok}' != 'PASS'
         Fail    cerberus-3 MCU fault pin PG15 did not go ${level} within ${within} s (virtual): ${err}
     END
+
+# ---- TEMPORARY: remove when shepherd-3 sends DCL (user decides when). See robot/README.md. ----
+# Once shepherd sends DCL: drop Start Car With Stub, and make Stop/Start BMS DCL block / unblock
+# only shepherd's 0x156 frames (not pause or unplug shepherd: that hides which fault fired).
+
+Start Car With Stub
+    [Documentation]    TEMPORARY. The whole car plus a stub sending the BMS DCL (0x156) that
+    ...    shepherd-3 does not send yet, timed on cerberus-3's virtual clock.
+    Load Car
+    Execute Command    include @${CURDIR}/stub/CanStub.cs
+    Select Board    cerberus-3
+    Execute Command    machine CreateCanStub "canStub"
+    Execute Command    connector Connect sysbus.canStub canHub
+    Start BMS DCL
+    Start Emulation
+
+Start BMS DCL
+    [Documentation]    TEMPORARY body: the stub sends DCL every 100 ms.
+    Execute Command    sysbus.canStub SetPeriodic 0x156 false "E8 03" 100
+
+Stop BMS DCL
+    [Documentation]    TEMPORARY body: the stub stops sending DCL.
+    Execute Command    sysbus.canStub StopPeriodic 0x156
