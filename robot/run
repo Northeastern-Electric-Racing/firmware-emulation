@@ -26,7 +26,14 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-[[ ${#suites[@]} -gt 0 ]] || suites=("$here")
+# renode-test doesn't search a directory (it runs 0 tests and passes), so list the suites.
+if [[ ${#suites[@]} -eq 0 ]]; then
+    shopt -s nullglob; suites=("$here"/*.robot); shopt -u nullglob
+fi
+[[ ${#suites[@]} -gt 0 ]] || { echo "error: no .robot suites in $here" >&2; exit 1; }
+for s in "${suites[@]}"; do
+    [[ -f "$s" ]] || { echo "error: not a suite file: $s (renode-test needs .robot files, not folders)" >&2; exit 1; }
+done
 
 missing=0
 for elf in "$h5/target/thumbv8m.main-none-eabihf/release/cerberus-3" \
