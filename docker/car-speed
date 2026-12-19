@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Measures how fast the single-Renode car (service "car") runs compared with real time.
+#
+#   COMPOSE_PROFILES=car,zenoh ./docker/sim up -d     # start the car (+ zenohd, calypso)
+#   docker/car-speed            # sample for 600 s (default)
+#   docker/car-speed 120        # sample for 120 s
+#
+# Reads Renode's elapsed virtual and host time for every board over the monitor (port 1234) at the
+# start and the end, and prints, per board:  <board> virtual_s host_s ratio   (ratio 1.00 = real time).
+# All boards share one virtual clock in car mode, so the ratios should match.
+set -euo pipefail
+seconds="${1:-600}"
+port="${MONITOR_PORT:-1234}"
+[[ "$seconds" =~ ^[0-9]+$ && $seconds -ge 1 ]] || { echo "usage: $0 [seconds]" >&2; exit 2; }
+boards=(cerberus-3 shepherd-3 lightning)
+
+# Prints "<board> <virtual s> <host s>" per board: Renode's own elapsed virtual and host time,
+# from one `machine ElapsedVirtualTime` per board over the monitor.
+sample() {
+    local script=""
+    for b in "${boards[@]}"; do script+="mach set \"$b\""$'\n'"machine ElapsedVirtualTime"$'\n'; done
+    local out
+    # The monitor never closes the connection, so timeout always ends nc: judge by the output.
+    out="$( (printf '%s' "$script"; sleep 2) | timeout 5 nc localhost "$port" | tr -d '\r\000' || true)"
+    [[ -n "$out" ]] || { echo "error: no Renode monitor on localhost:$port (is the car running?)" >&2; return 1; }
+    # Each answer holds "Elapsed Virtual Time: 00:01:23.456789000" and "Elapsed Host Time: ..."
+    # ("1.00:00:00..." past a day).
+    local re='([0-9]+\.)?[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?'
+    mapfile -t virt < <(grep -oE "Elapsed Virtual Time: $re" <<< "$out" | sed 's/^.*Time: //')
+    mapfile -t host < <(grep -oE "Elapsed Host Time: $re" <<< "$out" | sed 's/^.*Time: //')
+    [[ ${#virt[@]} -eq ${#boards[@]} && ${#host[@]} -eq ${#boards[@]} ]] \
+        || { echo "error: unexpected monitor output:" >&2; echo "$out" >&2; return 1; }
+    for i in "${!boards[@]}"; do echo "${boards[$i]} $(secs "${virt[$i]}") $(secs "${host[$i]}")"; done
+}
+
+secs() {
+    awk -v t="$1" 'BEGIN { n = split(t, p, ":"); d = 0; h = p[1]
+        if (index(h, ".")) { split(h, dh, "."); d = dh[1]; h = dh[2] }
+        printf "%.3f", d * 86400 + h * 3600 + p[2] * 60 + p[3] }'
+}
+
+first_out="$(sample)" || exit 1
+mapfile -t first <<< "$first_out"
+echo "sampling for ${seconds} s..."
+sleep "$seconds"
+last_out="$(sample)" || exit 1
+mapfile -t last <<< "$last_out"
+
+printf '%-11s %10s %10s %6s\n' board virtual_s host_s ratio
+for i in "${!boards[@]}"; do
+    read -r b v0 h0 <<< "${first[$i]}"
+    read -r _ v1 h1 <<< "${last[$i]}"
+    awk -v b="$b" -v v0="$v0" -v v1="$v1" -v h0="$h0" -v h1="$h1" \
+        'BEGIN { printf "%-11s %10.1f %10.1f %6.2f\n", b, v1 - v0, h1 - h0, (v1 - v0) / (h1 - h0) }'
+done

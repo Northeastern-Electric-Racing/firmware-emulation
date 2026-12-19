@@ -132,6 +132,29 @@ resetting) still passes. `logs/summary.txt` lists every check.
 In CI the logs are the run's `emulation-smoke-logs` artifact (kept 14 days). A run takes about 3 minutes with
 warm caches and about 13 minutes cold (mostly the Calypso image and the firmware builds).
 
+## Whole car in one Renode (car mode, trial)
+
+The `car` service runs `renode/car.resc`: all three boards in **one** Renode, on one virtual clock,
+instead of one container per board. From outside it looks the same: CAN on `vcan0` (so Calypso,
+zenohui and NERO work as before), decoded logs prefixed `[cerberus-3]` / `[shepherd-3]` /
+`[lightning]`, defmt ports 3456 / 3457 / 3458. The difference is **one** Renode monitor on 1234:
+pick a board first, e.g. `mach set "shepherd-3"`.
+
+```bash
+COMPOSE_PROFILES=car,zenoh ./docker/sim up -d car zenohd calypso   # name the services: a bare `up`
+                                                                   # would start the board containers too
+./docker/sim logs -f car
+(printf 'mach set "shepherd-3"\nsysbus.spi1.segA SetCellVoltage 3 5 3.42\n'; sleep 1) | timeout 5 nc localhost 1234
+docker/car-speed 600        # virtual vs. host time per board (1.00 = real time)
+COMPOSE_PROFILES=car,zenoh ./docker/sim down
+```
+
+Don't run it beside the board containers (same ports and bus). It is on trial and **runs slower
+than real time** (0.34x measured; the boards share one clock and shepherd-3 is the slowest, see
+"Measurement" in `docs/superpowers/specs/2026-12-19-robot-fault-tests-design.md`), so NERO sees a
+slow car. Use the per-board containers for real-time work.
+`./docker/start` and `ci/smoke-run` still use the per-board containers.
+
 ## Robot tests
 
 `robot/` holds Robot Framework suites run by Renode's `renode-test`, with the whole car

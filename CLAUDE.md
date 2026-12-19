@@ -11,8 +11,9 @@ and a CI smoke run. Human docs: `docker/README.md` (running, options, smoke run)
 |---|---|
 | `h5-projects-rs/`, `RulesBoards/`, `firmware-rs/` | Submodules on their **`renode`** branches (`.gitmodules` `branch = renode`). Boards: `cerberus-3` (VCU), `shepherd-3` (BMS) in h5-projects-rs; `lightning` in RulesBoards. firmware-rs holds shared crates (`defmt-uart`). |
 | `Calypso/`, `mqttui/` | Submodules on their default branches: CAN→Zenoh decoder, and the TUI built as `zenohui`. |
-| `renode/` | `.resc` board scripts, `.repl` platforms, custom peripheral models (`*.cs`). |
-| `docker/` | `compose.yaml`, `sim` (compose wrapper), `start` (bring-up), `entrypoint.sh` (per-board Renode launch), Dockerfiles, `zenoh/*.json5`. |
+| `renode/` | `.resc` board scripts (`<board>-board.resc` = machine only, `<board>.resc` = standalone wrapper, `car.resc` = all three in one Renode), `.repl` platforms, custom peripheral models (`*.cs`). |
+| `docker/` | `compose.yaml`, `sim` (compose wrapper), `start` (bring-up), `entrypoint.sh` (per-board Renode launch), `car-entrypoint.sh` + `car-speed` (single-Renode car mode, on trial), Dockerfiles (`renode-test.Dockerfile` for robot), `zenoh/*.json5`. |
+| `robot/` | Robot Framework suites run by `renode-test` against `car.resc` (`robot/run`, results in `logs/robot/`). `stub/CanStub.cs` is TEMPORARY. |
 | `ci/` | `smoke-run` (one full run → `logs/`), `smoke-check` (pure check over `logs/`), `test/*.test.sh`. |
 | `.github/workflows/emulation-smoke.yml` | Nightly (07:00 UTC), every push, and manual: builds, runs `ci/smoke-run --build-fw --no-build`, uploads `logs/`. |
 
@@ -29,6 +30,8 @@ Submodule URLs are HTTPS and all five repos are public: no token needed anywhere
 COMPOSE_PROFILES=zenoh ./docker/sim down
 ci/smoke-run                         # refuses (exit 3) if the emulation is already running
 ci/test/smoke-check.test.sh && ci/test/smoke-run.test.sh
+robot/run [--build] [robot/<suite>.robot]   # Robot tests, whole car in one Renode, no vcan/ports needed
+COMPOSE_PROFILES=car,zenoh ./docker/sim up -d car zenohd calypso   # car mode: name the services
 ```
 
 Always go through `./docker/sim` (it exports `EMU_ROOT`, `H5_ROOT`, `RULES_ROOT`; compose fails without them).
@@ -50,13 +53,25 @@ Always go through `./docker/sim` (it exports `EMU_ROOT`, `H5_ROOT`, `RULES_ROOT`
 ## Traps (each cost real debugging time)
 
 - **`.resc` vs `.repl` paths.** `.resc` scripts use `$ORIGIN/...` (their own folder), so they work from anywhere. `.repl` files do **not** expand `$ORIGIN`, and a relative Python `filename:` doesn't resolve, so Python peripheral models are inlined with `script: '''...'''` (see `stm32h563.repl` rcc/flashController). Don't move them back to `.py` files.
-- **Renode is pinned** (`docker/Dockerfile`, image `ner-renode:1.17.1-20261213`, a dated nightly). The custom `.cs` models were built against it; bump deliberately and re-test. The image tag appears in `docker/compose.yaml`, `docker/start` and the workflow: change all three together.
+- **Renode is pinned** (`docker/Dockerfile`, image `ner-renode:1.17.1-20261213`, a dated nightly). The custom `.cs` models were built against it; bump deliberately and re-test. The image tag appears in `docker/compose.yaml` (boards, `car`, and `robot`'s `ner-renode-test` tag), `docker/renode-test.Dockerfile` (`BASE`), `docker/start` and the workflow: change them together.
 - **Firmware needs `--features renode`** (defmt over USART1 through `defmt-uart`). `defmt-uart` is a git dependency on firmware-rs `branch = "renode"` in both workspaces' `Cargo.toml`; never a `../firmware-rs` path dependency.
 - **Normal-looking errors are normal.** The emulated VCU boots FAULTED (`CAN_INCOMING_FAULT`, `BMS_CAN_MONITOR_FAULT`: no rest-of-car traffic), refuses NERO page selects ("Error handling NERO command"), and logs `ERROR Failed to initialize ethernet` without a TAP. None of this is a regression; `smoke-check` deliberately ignores firmware `ERROR`/`WARN` lines.
 - **Boards crash by resetting, not hanging.** cerberus-3 and lightning `SCB::sys_reset()` silently on HardFault; shepherd-3 logs `HardFault:` then resets and logs `Recovered crash record` on the next boot. Detect crashes by those lines or the uptime timestamp going backwards (as `smoke-check` does), not by container exit.
 - **Wheel buttons**: CAN `0x680`, standard ID, 1 byte ordinal. cerberus-3's `buttons.rs` swaps ENTER and traction control relative to NERO/the CAN definitions (it treats 7 as Enter, 5 as TC). Known, not yet fixed in firmware.
 - **vcan in CI**: GitHub's `ubuntu-latest` boots azure or aws kernels; `vcan` is in the base modules of both. Don't install `linux-modules-extra-*` (doesn't exist for aws, breaks the job). `./docker/start` creates `vcan0` from a privileged container.
 - **CI images**: the workflow builds the Renode and Calypso images with buildx (gha cache) and `load: true` under compose's exact tags, then runs with `--no-build`. If you add an image to compose, add it there too.
+- **Several boards in one Renode** (`car.resc`). Variables set while a machine is selected belong to
+  that machine (`mach clear` = global); `$x=$y` makes an alias (fails as a path/number), `$x=$y/z`
+  expands. Each board's `macro reset` reloads `$bin` when it runs, so `car.resc` re-sets `$bin` while
+  each machine is selected. `car.robot`'s `Each Board Resets To Its Own Firmware` guards this.
+- **Robot tests assert hardware, not logs** (defmt is binary). PG15 = `sysbus.gpioG.mcuFaultPin`
+  (LED observer; True = high = no fault, the pin is active low). Timeouts are virtual seconds.
+- **The DCL stub is TEMPORARY** (`robot/stub/CanStub.cs`, `Start Car With Stub`): shepherd-3 doesn't
+  send DCL (0x156) yet. The user decides when to delete it; then `Stop BMS DCL` should block only
+  shepherd's 0x156, not pause shepherd. See `robot/README.md`.
+- **Profiles don't exclude unprofiled services**: `COMPOSE_PROFILES=car ./docker/sim up -d` also starts
+  the three board containers. Name the services. `ci/smoke-run` lists boards with
+  `COMPOSE_PROFILES=''`, so profiled services (`car`, `robot`) never count as boards.
 
 ## Smoke run contract
 

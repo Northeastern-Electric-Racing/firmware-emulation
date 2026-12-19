@@ -147,3 +147,25 @@ single monitor port in car mode).
 
 File/service/image names, how PG15 is observed, how the stub is implemented inside Renode, timing
 margins (stated in the test), defmt log handling in car mode.
+
+## Measurement (2026-12-19)
+
+Machine: Intel Core Ultra 7 255H, 16 threads, 30 GiB. Car mode (`car` + zenohd + calypso, bridged to
+vcan0), `docker/car-speed` (Renode's own elapsed virtual / host time):
+
+| Setup | Virtual / real time | CPU |
+|---|---|---|
+| Car mode, default 100 µs quantum, 600 s | **0.34** | car 315 % |
+| Car mode, 1 ms quantum, 60 s | 0.49 | |
+| Car mode, 10 ms quantum, 60 s | 0.68 | |
+| Per-board containers, 60 s each | cerberus-3 1.00, shepherd-3 **0.87**, lightning 1.00 | 123 % / 224 % / 142 % |
+
+**Result: below the 0.95 bar.** In one Renode the boards share one clock, so the slowest board sets
+the pace for all; shepherd-3 (10 ADBMS6830B + HV plate models) doesn't keep real time even on its
+own, and synchronising three machines costs more on top (a larger quantum helps but trades CAN
+timing accuracy across boards). Car mode would show NERO and Calypso a car running at 1/3 speed.
+
+Implication: keep the per-board containers for development, NERO and the smoke run. Robot tests are
+unaffected (they assert in virtual time, so speed only changes how long a run takes). Deleting the
+old setup should wait until shepherd-3's models are faster, or car mode is accepted as slower than
+real time. Decision is the user's.

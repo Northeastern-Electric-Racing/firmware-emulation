@@ -76,6 +76,26 @@ services:
 
   # Next boards follow the same pattern, each with its own BOARD, RESC, ELF, LOG_PORT and MONITOR_PORT.
 
+  # ---- The whole car in ONE Renode (profile "car"): renode/car.resc + docker/car-entrypoint.sh ----
+  # Replaces the three board services above (don't run both: same ports and vcan0). Same view from
+  # outside: CAN on vcan0, logs 3456/3457/3458, decoded logs prefixed [<board>]; one monitor on 1234
+  # (pick a board with: mach set "shepherd-3"). Name the services, or the board services start too:
+  #   COMPOSE_PROFILES=car,zenoh ./docker/sim up -d car zenohd calypso
+  car:
+    <<: *board
+    container_name: car
+    profiles: [car]
+    entrypoint: ["bash", "${EMU_ROOT}/docker/car-entrypoint.sh"]
+    environment:
+      EMU_ROOT: ${EMU_ROOT}
+      H5_ROOT: ${H5_ROOT}
+      RULES_ROOT: ${RULES_ROOT}
+      MONITOR_PORT: "1234"
+      CAN_IF: ${CAN_IF-vcan0}
+      TAP: ${CERBERUS_TAP-}
+      DECODE_LOGS: ${DECODE_LOGS:-1}
+      RENODE_LOG_LEVEL: ${RENODE_LOG_LEVEL:-3}
+
   # ---- Robot tests (profile "test"): renode-test over robot/, the whole car in one Renode ----
   # Run through robot/run. Default network (not host), so a running emulation's ports never clash.
   robot:
