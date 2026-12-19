@@ -18,7 +18,7 @@
 # the same Zenoh ports. Without --keep the emulation is stopped on exit, including when the start fails or
 # the launcher is interrupted. The zenohui window is left for you to close.
 # Test seams (env): COCKPIT_DOCKER, COCKPIT_START, COCKPIT_SIM, COCKPIT_TERMINAL, COCKPIT_NERO,
-# COCKPIT_WAIT_URL (default http://localhost:8000; "skip" = don't wait), COCKPIT_WAIT_SECS (default 60).
+# COCKPIT_CURL, COCKPIT_WAIT_URL (default http://localhost:8000; "skip" = don't wait), COCKPIT_WAIT_SECS (default 60).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,6 +31,7 @@ terminal_cmd="${COCKPIT_TERMINAL:-x-terminal-emulator}"
 nero_bin="${COCKPIT_NERO:-$NERO_ROOT/NERODevelopment/build/NEROApp}"
 wait_url="${COCKPIT_WAIT_URL:-http://localhost:8000}"
 wait_secs="${COCKPIT_WAIT_SECS:-60}"
+curl_cmd="${COCKPIT_CURL:-curl}"
 
 keep=0
 start_args=()
@@ -69,17 +70,25 @@ trap 'exit 143' TERM
 "$start_cmd" -d ${start_args[@]+"${start_args[@]}"}
 
 if [[ $wait_url != skip ]]; then
+    # Any HTTP answer (even a 4xx from the REST plugin's root) means the router is up; 000 = no connection.
+    up=0
     for ((i = 0; i < wait_secs; i++)); do
-        curl -fs -o /dev/null "$wait_url" && break
+        code="$("$curl_cmd" -s -o /dev/null -m 2 -w '%{http_code}' "$wait_url" || true)"
+        if [[ -n $code && $code != 000 ]]; then up=1; break; fi
         sleep 1
     done
-    if ! curl -fs -o /dev/null "$wait_url"; then
+    if [[ $up == 0 ]]; then
         echo "cockpit: $wait_url did not come up within ${wait_secs}s" >&2
         exit 1
     fi
 fi
 
-"$terminal_cmd" -e "$sim_cmd" run --rm zenohui '**' > /dev/null 2>&1 &
+# ptyxis, gnome-terminal and kgx take the command after `--`; others (xterm, ...) take -e.
+term_flag=-e
+case "$(basename "$(readlink -f "$(command -v "$terminal_cmd" || echo "$terminal_cmd")")")" in
+    ptyxis|gnome-terminal|kgx) term_flag=-- ;;
+esac
+"$terminal_cmd" "$term_flag" "$sim_cmd" run --rm zenohui '**' > /dev/null 2>&1 &
 
 nero_rc=0
 env -u HOST -u ZENOH_CONFIG NERO_COCKPIT=1 NERO_CAN_IF=vcan0 "$nero_bin" || nero_rc=$?

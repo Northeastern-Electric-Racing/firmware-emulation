@@ -23,10 +23,13 @@ rc=0
 run() {  # launcher args...; sets rc, fresh calls/out
     : > "$tmp/calls"
     CALLS="$tmp/calls" COCKPIT_DOCKER="$tmp/docker" COCKPIT_START="$tmp/start" COCKPIT_SIM="$tmp/sim" \
-        COCKPIT_TERMINAL="$tmp/terminal" COCKPIT_NERO="${COCKPIT_NERO:-$tmp/nero}" COCKPIT_WAIT_URL=skip \
+        COCKPIT_TERMINAL="${COCKPIT_TERMINAL:-$tmp/terminal}" COCKPIT_WAIT_URL="${COCKPIT_WAIT_URL:-skip}" COCKPIT_CURL="${COCKPIT_CURL:-curl}" COCKPIT_NERO="${COCKPIT_NERO:-$tmp/nero}" \
         "$root/docker/cockpit" "$@" > "$tmp/out" 2>&1
     rc=$?
-    sleep 0.3   # the terminal is started in the background
+    for _ in $(seq 30); do   # the terminal is started in the background
+        [[ -n "${COCKPIT_NO_TERM_WAIT-}" ]] || grep -q '^terminal ' "$tmp/calls" && break
+        sleep 0.1
+    done
 }
 called() { grep -q -- "$1" "$tmp/calls"; }
 t() {  # description, then a command (a function) that succeeds when the behaviour is right
@@ -46,7 +49,10 @@ t_env() { called '^nero-env .*NERO_COCKPIT=1 NERO_CAN_IF=vcan0 HOST=unset ZENOH_
 HOST=x ZENOH_CONFIG=y run; t "nero env" t_env
 
 t_zui() { called "^terminal -e $tmp/sim run --rm zenohui \*\*\$"; }
-run; t "zenohui" t_zui
+run; t "zenohui (-e terminal)" t_zui
+cp "$tmp/terminal" "$tmp/ptyxis"
+t_zui2() { called "^terminal -- $tmp/sim run --rm zenohui \*\*\$"; }
+COCKPIT_TERMINAL="$tmp/ptyxis" run; t "zenohui (ptyxis uses --)" t_zui2
 
 t_down() { called '^sim down$' && called '^sim-env COMPOSE_PROFILES=zenoh'; }
 run; t "down on exit" t_down
@@ -63,5 +69,13 @@ STUB_NERO_RC=7 run; t "nero exit code is the launcher's, down still runs" t_rc
 
 t_missing() { [[ $rc != 0 ]] && grep -q 'cmake --build' "$tmp/out" && ! called '^start ' && ! called '^sim '; }
 COCKPIT_NERO=/nonexistent run; t "nero missing" t_missing
+
+# Wait: any HTTP code but 000 means up.
+printf '#!/usr/bin/env bash\necho "${STUB_CODE-404}"\n' > "$tmp/curl"; chmod +x "$tmp/curl"
+t_w404() { [[ $rc == 0 ]] && called '^nero '; }
+COCKPIT_WAIT_URL=http://x COCKPIT_CURL="$tmp/curl" STUB_CODE=404 run; t "wait: 404 counts as up" t_w404
+t_w000() { [[ $rc != 0 ]] && ! called '^nero ' && ! called '^terminal ' && called '^sim down$'; }
+COCKPIT_NO_TERM_WAIT=1 COCKPIT_WAIT_URL=http://x COCKPIT_CURL="$tmp/curl" STUB_CODE=000 COCKPIT_WAIT_SECS=1 run
+t "wait: 000 times out, no NERO, down" t_w000
 
 if [[ $failures == 0 ]]; then echo "all passed"; else echo "$failures failed"; exit 1; fi
