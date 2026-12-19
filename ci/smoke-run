@@ -10,7 +10,7 @@
 #
 # The last min(10, duration) seconds are a capture of zenohd's REST event stream. The result is
 # ci/smoke-check's (see there for what fails a run); exit 3 means the emulation was already running, and
-# nothing was touched. Stop it first: ./docker/sim --profile zenoh down
+# nothing was touched. Stop it first: COMPOSE_PROFILES=zenoh,car ./docker/sim down
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,15 +40,16 @@ mapfile -t boards <<< "$boards_list"
 containers=(zenohd calypso "${boards[@]}")
 
 running=()
-for c in "${containers[@]}"; do
+# "car" (all boards in one Renode) uses the same ports and bus, so it counts as running too.
+for c in "${containers[@]}" car; do
     [[ "$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null || true)" == running ]] && running+=("$c")
 done
 if [[ ${#running[@]} -gt 0 ]]; then
-    echo "error: the emulation is already running (${running[*]}). Stop it first: ./docker/sim --profile zenoh down" >&2
+    echo "error: the emulation is already running (${running[*]}). Stop it first: COMPOSE_PROFILES=zenoh,car ./docker/sim down" >&2
     exit 3
 fi
 
-down() { COMPOSE_PROFILES=zenoh "$sim" down --timeout 5 >/dev/null 2>&1 || true; }
+down() { COMPOSE_PROFILES=zenoh,car "$sim" down --timeout 5 >/dev/null 2>&1 || true; }
 # Leftover stopped containers would be restarted with their old logs; start clean.
 down
 trap down EXIT

@@ -115,7 +115,7 @@ to `logs/`, stops everything, and checks the result with `ci/smoke-check`. CI ru
 (`.github/workflows/emulation-smoke.yml`: nightly, on every push, and by hand from the Actions tab).
 
 ```bash
-./docker/sim --profile zenoh down     # it refuses to run while the emulation is already up
+COMPOSE_PROFILES=zenoh,car ./docker/sim down    # it refuses to run while the emulation is already up
 ci/smoke-run                          # or --build-fw to build the firmware first, --duration 60, --out DIR
 ci/smoke-check logs/                  # re-check a saved run (e.g. a CI artifact)
 ci/test/smoke-check.test.sh           # tests for the check itself

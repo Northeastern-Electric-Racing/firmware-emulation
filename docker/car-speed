@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Measures how fast the single-Renode car (service "car") runs compared with real time.
 #
-#   COMPOSE_PROFILES=car,zenoh ./docker/sim up -d     # start the car (+ zenohd, calypso)
+#   COMPOSE_PROFILES=car,zenoh ./docker/sim up -d car zenohd calypso   # name the services
 #   docker/car-speed            # sample for 600 s (default)
 #   docker/car-speed 120        # sample for 120 s
 #

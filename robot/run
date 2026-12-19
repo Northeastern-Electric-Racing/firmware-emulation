@@ -50,6 +50,12 @@ done
 
 mkdir -p "$root/logs/robot"
 export H5_ROOT="$h5" RULES_ROOT="$rules" HOST_UID="$(id -u)" HOST_GID="$(id -g)"
+# The test image is layered on the board image: build that first if it isn't there yet.
+base="$(sed -n 's/^ARG BASE=//p' "$root/docker/renode-test.Dockerfile")"
+if ! docker image inspect "$base" > /dev/null 2>&1; then
+    echo "==> building $base (the board image the test image is layered on)"
+    "$sim" build cerberus-3
+fi
 [[ $build -eq 0 ]] || "$sim" --profile test build robot
 # CREATE_SNAPSHOT_ON_FAIL off: the custom models can't be serialized, and the failed save would
 # bury the real failure message.
