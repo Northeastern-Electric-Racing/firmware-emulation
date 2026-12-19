@@ -132,6 +132,24 @@ resetting) still passes. `logs/summary.txt` lists every check.
 In CI the logs are the run's `emulation-smoke-logs` artifact (kept 14 days). A run takes about 3 minutes with
 warm caches and about 13 minutes cold (mostly the Calypso image and the firmware builds).
 
+## Robot tests
+
+`robot/` holds Robot Framework suites run by Renode's `renode-test`, with the whole car
+(`renode/car.resc`: cerberus-3, shepherd-3, lightning) in **one** Renode, on one CAN hub and one
+virtual clock, so timing asserts are exact and repeatable. Nothing touches vcan0 or the host ports,
+so tests can run while the emulation is up.
+
+```bash
+robot/run --build                        # first time: build ner-renode-test (layered on ner-renode)
+robot/run                                # every suite in robot/
+robot/run robot/cerberus-3-faults.robot  # one suite
+robot/run -- --include req:bms-can-monitor   # extra renode-test arguments after --
+```
+
+Firmware must be built first (`./docker/start --build-fw` or cargo); `H5_ROOT` / `RULES_ROOT` work as
+for `./docker/sim`. Results go to `logs/robot/` (`report.html`, `log.html`, `robot_output.xml`, and a
+Renode log per failed test in `logs/robot/logs/`). See `robot/README.md` for writing tests.
+
 ## Adding a board
 
 Copy a board service in `compose.yaml` (e.g. `shepherd-3`) and give it its own

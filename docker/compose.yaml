@@ -76,6 +76,25 @@ services:
 
   # Next boards follow the same pattern, each with its own BOARD, RESC, ELF, LOG_PORT and MONITOR_PORT.
 
+  # ---- Robot tests (profile "test"): renode-test over robot/, the whole car in one Renode ----
+  # Run through robot/run. Default network (not host), so a running emulation's ports never clash.
+  robot:
+    image: ner-renode-test:1.17.1-20261213
+    build:
+      context: .
+      dockerfile: renode-test.Dockerfile
+    profiles: [test]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+    working_dir: ${EMU_ROOT}/logs/robot     # renode-test writes its results to the working directory
+    volumes:
+      - ${EMU_ROOT}:${EMU_ROOT}:ro
+      - ${EMU_ROOT}/logs/robot:${EMU_ROOT}/logs/robot
+      - ${H5_ROOT}:${H5_ROOT}:ro
+      - ${RULES_ROOT}:${RULES_ROOT}:ro
+    init: true
+
   # ---- Zenoh side (profile "zenoh"; ./docker/start enables it unless --no-zenoh) ----
 
   # Router for the emulated car: tcp/7447 for Calypso and tools, udp/7447 for board Ethernet, REST on :8000.

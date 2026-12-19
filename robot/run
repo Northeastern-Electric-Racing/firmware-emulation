@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Runs the Robot tests (renode-test) in Docker: the whole car in one Renode, see robot/README.md.
+#
+#   robot/run                              # every suite in robot/
+#   robot/run robot/cerberus-3-faults.robot
+#   robot/run --build                      # (re)build the test image first
+#   robot/run -- --include req:bms-can-monitor   # extra renode-test arguments after --
+#
+# Firmware must be built first (cargo build --release --features renode); H5_ROOT / RULES_ROOT
+# point at other checkouts, as for ./docker/sim. Results: logs/robot/ (log.html, report.html,
+# robot_output.xml). Exit code is renode-test's.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$here/.." && pwd)"
+sim="$root/docker/sim"
+h5="$(cd "${H5_ROOT:-$root/h5-projects-rs}" && pwd)"
+rules="$(cd "${RULES_ROOT:-$root/RulesBoards}" && pwd)"
+
+build=0; suites=(); extra=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --build)   build=1 ;;
+        --)        shift; extra=("$@"); break ;;
+        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+        *)         suites+=("$(cd "$(dirname "$1")" && pwd)/$(basename "$1")") ;;
+    esac
+    shift
+done
+[[ ${#suites[@]} -gt 0 ]] || suites=("$here")
+
+missing=0
+for elf in "$h5/target/thumbv8m.main-none-eabihf/release/cerberus-3" \
+           "$h5/target/thumbv8m.main-none-eabihf/release/shepherd-3" \
+           "$rules/target/thumbv8m.main-none-eabihf/release/lightning"; do
+    if [[ ! -f "$elf" ]]; then
+        board="$(basename "$elf")"; ws="$(dirname "$(dirname "$(dirname "$(dirname "$elf")")")")"
+        echo "error: firmware not found: $elf" >&2
+        echo "       build it first: cd $ws/$board && cargo build --release --features renode" >&2
+        missing=1
+    fi
+done
+[[ $missing -eq 0 ]] || exit 1
+
+mkdir -p "$root/logs/robot"
+export H5_ROOT="$h5" RULES_ROOT="$rules" HOST_UID="$(id -u)" HOST_GID="$(id -g)"
+[[ $build -eq 0 ]] || "$sim" --profile test build robot
+# CREATE_SNAPSHOT_ON_FAIL off: the custom models can't be serialized, and the failed save would
+# bury the real failure message.
+exec "$sim" --profile test run --rm robot \
+    --variable "H5_ROOT:$h5" --variable "RULES_ROOT:$rules" \
+    --variable CREATE_SNAPSHOT_ON_FAIL:False \
+    "${extra[@]}" "${suites[@]}"
