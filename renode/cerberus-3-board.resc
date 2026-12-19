@@ -1,0 +1,84 @@
+:name: cerberus-3 board
+:description: Creates the cerberus-3 (VCU) machine. Does not create the CAN hub / Ethernet switch or start the simulation.
+:
+: Use cerberus-3.resc to run cerberus-3 on its own, or car.resc for the whole car in one Renode.
+: To compose it yourself: create the hub and switch first, include this once, then start:
+:     emulation CreateCANHub "canHub"; emulation CreateSwitch "ethSwitch"
+:     $bin=@.../cerberus-3; $logport=3456; include @.../renode/cerberus-3-board.resc
+:     start
+:
+: Variables (set before including; all have defaults):
+:   $bin        firmware ELF                    (target/.../release/cerberus-3)
+:   $logport    TCP port for defmt on USART1    (3456)
+:   $canhub     CAN hub fdcan2 connects to      (canHub; must already exist)
+:   $ethswitch  switch the MAC connects to      (ethSwitch; must already exist)
+:   $models     "models" = include the .cs models, "nomodels" = skip (already loaded)  (models)
+:
+:
+: The reset macro reloads $bin when it runs. With several boards in one process, set $bin again
+: while this machine is selected (car.resc does): a variable set then belongs to this machine.
+
+$bin?=$ORIGIN/../h5-projects-rs/target/thumbv8m.main-none-eabihf/release/cerberus-3
+$logport?=3456
+$canhub?="canHub"
+$ethswitch?="ethSwitch"
+
+# Custom/patched models, compiled by Renode at load time. Must come before the
+# platform, and GPDMA must come before ADC (the ADC references its type).
+macro models
+"""
+    include $ORIGIN/STM32H5_FDCAN.cs
+    include $ORIGIN/STM32H5_EXTI.cs
+    include $ORIGIN/STM32H5_GPDMA.cs
+    include $ORIGIN/STM32H5_ADC.cs
+    include $ORIGIN/STM32H5_SPI.cs
+    include $ORIGIN/SHT3x.cs
+    include $ORIGIN/LSM6DSV16X.cs
+    include $ORIGIN/LAN8670.cs
+"""
+macro nomodels
+"""
+"""
+$models?="models"
+runMacro $models
+
+mach create "cerberus-3"
+machine LoadPlatformDescription $ORIGIN/stm32h563.repl
+# PG15 observer: State True = PG15 high = no fault (the MCU fault output is active low)
+machine LoadPlatformDescription $ORIGIN/cerberus-3-mcufault.repl
+
+# SPI2 RX/TX DMA requests (GPDMA REQSEL 8/9) are paced by the SPI model
+sysbus.lpdma1 RegisterHardwareRequest 8
+sysbus.lpdma1 RegisterHardwareRequest 9
+
+# Resting analog inputs (ADC pin volts; the board divides sensor volts by 5/3).
+# Pedals: APPS1 2.15 V, APPS2 1.15 V, BSE1/BSE2 0.5 V -> no pedal faults at boot.
+# LV battery ~25 V (mux4, select low). ADC values are cleared by a machine
+# reset, so the reset macro re-applies these (custom values are lost on reset).
+macro analogDefaults
+"""
+    sysbus.adc2 SetChannelVoltage 12 1.29
+    sysbus.adc2 SetChannelVoltage 10 0.69
+    sysbus.adc2 SetChannelVoltage 2 0.3
+    sysbus.adc2 SetChannelVoltage 6 0.3
+    sysbus.adc1 SetMuxInputVoltage 9 false 2.32
+"""
+
+macro reset
+"""
+    sysbus LoadELF $bin
+    sysbus.cpu VectorTableOffset 0x8010000
+    runMacro $analogDefaults
+"""
+runMacro $reset
+
+# defmt logs (binary) on USART1 -> TCP $logport. Args: port, name, telnetMode, flushOnConnect
+emulation CreateServerSocketTerminal $logport "logterm" false true
+connector Connect sysbus.usart1 logterm
+
+# CAN bus: FDCAN2 is the vehicle CAN on cerberus-3
+connector Connect sysbus.fdcan2 $canhub
+
+# Ethernet: the MAC is on the switch. Nothing answers 10.0.0.1 unless you
+# connect a host TAP (cerberus-3-tap.resc) or another simulated node to it.
+connector Connect sysbus.ethernet $ethswitch

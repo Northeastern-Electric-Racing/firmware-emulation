@@ -1,0 +1,6 @@
+// cerberus-3 MCU fault output (PG15, active low: low = Faulted). Observer only.
+// From the monitor: sysbus.gpioG.mcuFaultPin State   (True = high = no fault)
+mcuFaultPin: Miscellaneous.LED @ gpioG 15
+
+gpioG:
+    15 -> mcuFaultPin@0

@@ -1,0 +1,60 @@
+:name: Whole car (one Renode)
+:description: cerberus-3, shepherd-3 and lightning as machines in one Renode emulation, on one CAN hub.
+:
+: Does not start the simulation: run `start` after including (Robot tests start it themselves).
+:   include @.../renode/car.resc; start
+: Select a board in the monitor with:  mach set "cerberus-3"   (or "shepherd-3", "lightning")
+: Host CAN: machine CreateSocketCANBridge "socketcan" "vcan0"; connector Connect socketcan canHub
+:
+: Variables (set before including):
+:   $h5root     h5-projects-rs workspace (cerberus-3, shepherd-3 ELFs)   (the submodule)
+:   $rulesroot  RulesBoards workspace (lightning ELF)                    (the submodule)
+: defmt log ports are fixed, as in the per-board containers: cerberus-3 3456, shepherd-3 3457,
+: lightning 3458.
+:
+: Several boards in one Renode process, two monitor rules this script relies on:
+: - A variable set while a machine is selected belongs to that machine; with none selected
+:   (`mach clear`) it is global. Each board's `macro reset` reloads $bin when it runs, so $bin is
+:   set again while each machine is selected, or every reset would load the last board's ELF.
+: - `$x=$y` makes $x an alias of $y (and an alias does not convert to a path or a number), while
+:   `$x=$y/more` expands. So ELF paths are built from the roots, never copied from a variable.
+
+$h5root?=$ORIGIN/../h5-projects-rs
+$rulesroot?=$ORIGIN/../RulesBoards
+
+emulation CreateCANHub "canHub"
+emulation CreateSwitch "ethSwitch"
+
+# Custom models, compiled once for the whole process (GPDMA before ADC).
+include $ORIGIN/STM32H5_FDCAN.cs
+include $ORIGIN/STM32H5_EXTI.cs
+include $ORIGIN/STM32H5_GPDMA.cs
+include $ORIGIN/STM32H5_ADC.cs
+include $ORIGIN/STM32H5_SPI.cs
+include $ORIGIN/SHT3x.cs
+include $ORIGIN/LSM6DSV16X.cs
+include $ORIGIN/LAN8670.cs
+include $ORIGIN/ADBMS6830B.cs
+include $ORIGIN/ADBMS2950.cs
+$models="nomodels"
+$canhub="canHub"
+$ethswitch="ethSwitch"
+
+mach clear
+$bin=$h5root/target/thumbv8m.main-none-eabihf/release/cerberus-3
+$logport=3456
+include $ORIGIN/cerberus-3-board.resc
+$bin=$h5root/target/thumbv8m.main-none-eabihf/release/cerberus-3
+
+mach clear
+$bin=$h5root/target/thumbv8m.main-none-eabihf/release/shepherd-3
+$logport=3457
+$name="shepherd-3"
+include $ORIGIN/shepherd-3-board.resc
+$bin=$h5root/target/thumbv8m.main-none-eabihf/release/shepherd-3
+
+mach clear
+$bin=$rulesroot/target/thumbv8m.main-none-eabihf/release/lightning
+$logport=3458
+include $ORIGIN/lightning-board.resc
+$bin=$rulesroot/target/thumbv8m.main-none-eabihf/release/lightning

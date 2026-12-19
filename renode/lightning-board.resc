@@ -1,0 +1,62 @@
+:name: lightning board
+:description: Creates the lightning machine (RulesBoards, STM32H523). Does not create the CAN hub or start the simulation.
+:
+: Use lightning.resc to run lightning on its own, or car.resc for the whole car in one Renode.
+:
+: Variables (set before including; all have defaults):
+:   $bin        firmware ELF                    (RulesBoards target/.../release/lightning)
+:   $logport    TCP port for defmt on USART2    (3458)
+:   $canhub     CAN hub fdcan2 connects to      (canHub; must already exist)
+:   $models     "models" = include the .cs models, "nomodels" = skip (already loaded)  (models)
+:
+: The reset macro reloads $bin when it runs: see cerberus-3-board.resc for several boards in one process.
+
+$bin?=$ORIGIN/../RulesBoards/target/thumbv8m.main-none-eabihf/release/lightning
+$logport?=3458
+$canhub?="canHub"
+
+# stm32h563.repl references all of these models, so all are needed even though Lightning
+# only uses FDCAN/EXTI/GPDMA. GPDMA must come before ADC (the ADC references its type).
+macro models
+"""
+    include $ORIGIN/STM32H5_FDCAN.cs
+    include $ORIGIN/STM32H5_EXTI.cs
+    include $ORIGIN/STM32H5_GPDMA.cs
+    include $ORIGIN/STM32H5_ADC.cs
+    include $ORIGIN/STM32H5_SPI.cs
+    include $ORIGIN/SHT3x.cs
+    include $ORIGIN/LSM6DSV16X.cs
+    include $ORIGIN/LAN8670.cs
+"""
+macro nomodels
+"""
+"""
+$models?="models"
+runMacro $models
+
+mach create "lightning"
+machine LoadPlatformDescription $ORIGIN/lightning.repl
+
+# Lightning's LPUART1 write uses GPDMA1 ch0/ch1, which no model paces. With the default legacy
+# status bits, IDLEF never reports the (already copied) transfer as done and main() hangs on
+# `usart.write().await`, so the watchdog is never started. No SPI here, so use the RM0481 bits.
+sysbus.lpdma1 LegacyUnpacedStatus false
+
+macro reset
+"""
+    sysbus LoadELF $bin
+    sysbus.cpu VectorTableOffset 0x8000000
+"""
+runMacro $reset
+
+# defmt logs (binary) on USART2 -> TCP $logport. Args: port, name, telnetMode, flushOnConnect
+emulation CreateServerSocketTerminal $logport "lightninglog" false true
+connector Connect sysbus.usart2 lightninglog
+
+# Print every LED change in the Renode log (the LED model logs changes at NOISY; this overrides
+# the global logLevel for these two only). Shows up as "gpioA.redLed: LED state changed to True".
+logLevel -1 sysbus.gpioA.redLed
+logLevel -1 sysbus.gpioA.greenLed
+
+# FDCAN2 is the car CAN bus
+connector Connect sysbus.fdcan2 $canhub

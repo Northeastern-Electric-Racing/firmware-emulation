@@ -19,6 +19,23 @@ Host Ethernet (Zenoh to a real router): make your PC `10.0.0.1` on a TAP interfa
 answers the firmware's ARP for 10.0.0.1, Zenoh connect times out after ~10 s and
 `ETHERNET_FAULT` is set (nereth does not retry).
 
+## Whole car in one Renode (`car.resc`)
+
+`car.resc` runs cerberus-3, shepherd-3 and lightning as three machines in one Renode process on
+one `canHub` (all on one virtual clock). It does not `start`; the Robot tests (`robot/`) start it.
+
+```bash
+./renode -e '$h5root=@/path/h5-projects-rs; $rulesroot=@/path/RulesBoards' -e 'include @.../renode/car.resc; start'
+```
+
+`$h5root` / `$rulesroot` default to the submodules. Logs stay on 3456 / 3457 / 3458. There is one
+monitor: pick a board first with `mach set "cerberus-3"` (or `"shepherd-3"`, `"lightning"`), then use
+the commands below. Each board's machine setup lives in `<board>-board.resc`; `<board>.resc` is the
+standalone wrapper (creates the CAN hub, includes the board, starts).
+
+cerberus-3's MCU fault output PG15 (active low: low = Faulted) is observable as
+`sysbus.gpioG.mcuFaultPin State` (True = high = no fault).
+
 ## Monitor commands
 
 | What | Command |
