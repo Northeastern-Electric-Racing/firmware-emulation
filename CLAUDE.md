@@ -23,8 +23,8 @@ Submodule URLs are HTTPS and all five repos are public: no token needed anywhere
 ```bash
 ./docker/start -d                    # build images, create vcan0, start zenohd + calypso + all boards
 ./docker/start -d --build-fw         # also cargo-build each board (--release --features renode) first
-./docker/cockpit                  # emulation + zenohui + NERO cockpit window (--keep: leave it up)
 ./docker/start -d --no-zenoh         # boards only;  --no-build: use images already in Docker
+./docker/cockpit                     # emulation + zenohui + NERO cockpit window (--keep: leave it up)
 ./docker/sim logs -f cerberus-3      # decoded defmt logs ("[cerberus-3] 0.500244 INFO  ...")
 ./docker/sim run --rm zenohui 'VCU/**'
 COMPOSE_PROFILES=zenoh ./docker/sim down

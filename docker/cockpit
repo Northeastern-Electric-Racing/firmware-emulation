@@ -4,16 +4,17 @@
 # the emulation again.
 #
 #   ./docker/cockpit                    # start everything, NERO in this terminal
-#   ./docker/cockpit --build-fw         # other options go to ./docker/start -d (--no-build, --no-can, ...)
+#   ./docker/cockpit --build-fw         # other options go to ./docker/start -d (--no-build, ...)
 #   ./docker/cockpit --keep             # leave the emulation running after NERO exits
 #
 # NERO is $NERO_ROOT/NERODevelopment/build/NEROApp (NERO_ROOT defaults to ../Nero-2.0 next to this checkout);
 # build it first with cmake --build. It runs with NERO_COCKPIT=1 NERO_CAN_IF=vcan0, and with HOST and
 # ZENOH_CONFIG unset. Every other environment variable (H5_ROOT, RULES_ROOT, NERO_RENODE_MONITORS, ...)
-# passes through unchanged. For the single-Renode car mode (docker/car-speed), set
+# passes through unchanged. For the single-Renode car mode, set
 #   NERO_RENODE_MONITORS=cerberus-3=localhost:1234,shepherd-3=localhost:1234,lightning=localhost:1234
 # yourself; the launcher does not set it.
 #
+# --no-can and --no-zenoh are refused: the cockpit needs Zenoh and vcan0.
 # Refuses if NERO's mock stack (container nero-siren-dev, Nero-2.0/compose.nero-dev.yml) is running: it uses
 # the same Zenoh ports. Without --keep the emulation is stopped on exit, including when the start fails or
 # the launcher is interrupted. The zenohui window is left for you to close.
@@ -39,6 +40,9 @@ for arg in "$@"; do
     case "$arg" in
         -h|--help) sed -n '2,/^set -/{/^set -/!s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}"; exit 0 ;;
         --keep) keep=1 ;;
+        --no-can|--no-zenoh)
+            echo "cockpit: $arg is not supported: the cockpit needs Zenoh and vcan0 (docker/start disables Zenoh with it)." >&2
+            exit 2 ;;
         *) start_args+=("$arg") ;;
     esac
 done
@@ -86,8 +90,11 @@ fi
 # ptyxis, gnome-terminal and kgx take the command after `--`; others (xterm, ...) take -e.
 term_flag=-e
 case "$(basename "$(readlink -f "$(command -v "$terminal_cmd" || echo "$terminal_cmd")")")" in
-    ptyxis|gnome-terminal|kgx) term_flag=-- ;;
+    ptyxis|gnome-terminal*|kgx) term_flag=-- ;;
 esac
+if ! command -v "$terminal_cmd" > /dev/null 2>&1; then
+    echo "cockpit: terminal '$terminal_cmd' not found, zenohui will not open (NERO still runs). Set COCKPIT_TERMINAL." >&2
+fi
 "$terminal_cmd" "$term_flag" "$sim_cmd" run --rm zenohui '**' > /dev/null 2>&1 &
 
 nero_rc=0

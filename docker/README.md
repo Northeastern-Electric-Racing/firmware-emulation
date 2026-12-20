@@ -129,8 +129,8 @@ Refuses while NERO's mock stack (`nero-siren-dev`) runs: same Zenoh ports.
 | TSMS (amber) | `VCU/CarState/tsms` over Zenoh, blinks while non-zero |
 
 The pins are read over the Renode monitors (`NERO_RENODE_MONITORS`, default
-`cerberus-3=localhost:1234,shepherd-3=localhost:1235,lightning=localhost:1236`). For the single-Renode car mode
-(`docker/car-speed`) set, before launching:
+`cerberus-3=localhost:1234,shepherd-3=localhost:1235,lightning=localhost:1236`). For the single-Renode car mode, set,
+before launching:
 
 ```bash
 export NERO_RENODE_MONITORS=cerberus-3=localhost:1234,shepherd-3=localhost:1234,lightning=localhost:1234

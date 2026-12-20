@@ -54,6 +54,16 @@ cp "$tmp/terminal" "$tmp/ptyxis"
 t_zui2() { called "^terminal -- $tmp/sim run --rm zenohui \*\*\$"; }
 COCKPIT_TERMINAL="$tmp/ptyxis" run; t "zenohui (ptyxis uses --)" t_zui2
 
+cp "$tmp/terminal" "$tmp/gnome-terminal.wrapper"
+COCKPIT_TERMINAL="$tmp/gnome-terminal.wrapper" run; t "zenohui (gnome-terminal.wrapper uses --)" t_zui2
+
+t_noterm() { [[ $rc == 0 ]] && grep -q "terminal '.*nonexistent-term' not found" "$tmp/out" && called '^nero '; }
+COCKPIT_NO_TERM_WAIT=1 COCKPIT_TERMINAL=/nonexistent-term run; t "missing terminal: warns, NERO still runs" t_noterm
+
+t_nocan() { [[ $rc != 0 ]] && grep -q 'needs Zenoh' "$tmp/out" && ! called '^start ' && ! called '^sim ' && ! called '^nero '; }
+run --no-can; t "--no-can refused before starting anything" t_nocan
+run --no-zenoh; t "--no-zenoh refused before starting anything" t_nocan
+
 t_down() { called '^sim down$' && called '^sim-env COMPOSE_PROFILES=zenoh'; }
 run; t "down on exit" t_down
 t_nodown() { ! called '^sim down'; }
