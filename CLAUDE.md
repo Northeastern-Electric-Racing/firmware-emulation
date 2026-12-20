@@ -12,7 +12,7 @@ and a CI smoke run. Human docs: `docker/README.md` (running, options, smoke run)
 | `h5-projects-rs/`, `RulesBoards/`, `firmware-rs/` | Submodules on their **`renode`** branches (`.gitmodules` `branch = renode`). Boards: `cerberus-3` (VCU), `shepherd-3` (BMS) in h5-projects-rs; `lightning` in RulesBoards. firmware-rs holds shared crates (`defmt-uart`). |
 | `Calypso/`, `mqttui/` | Submodules on their default branches: CAN→Zenoh decoder, and the TUI built as `zenohui`. |
 | `renode/` | `.resc` board scripts (`<board>-board.resc` = machine only, `<board>.resc` = standalone wrapper, `car.resc` = all three in one Renode), `.repl` platforms, custom peripheral models (`*.cs`). |
-| `docker/` | `compose.yaml`, `sim` (compose wrapper), `start` (bring-up), `entrypoint.sh` (per-board Renode launch), `car-entrypoint.sh` + `car-speed` (single-Renode car mode: 0.34x real time, so per-board containers stay the live setup), Dockerfiles (`renode-test.Dockerfile` for robot), `zenoh/*.json5`. |
+| `docker/` | `compose.yaml`, `sim` (compose wrapper), `start` (bring-up), `cockpit` (emulation + zenohui + NERO cockpit window), `entrypoint.sh` (per-board Renode launch), `car-entrypoint.sh` + `car-speed` (single-Renode car mode: 0.34x real time, so per-board containers stay the live setup), Dockerfiles (`renode-test.Dockerfile` for robot), `zenoh/*.json5`. |
 | `robot/` | Robot Framework suites run by `renode-test` against `car.resc` (`robot/run`, results in `logs/robot/`). `stub/CanStub.cs` is TEMPORARY. |
 | `ci/` | `smoke-run` (one full run → `logs/`), `smoke-check` (pure check over `logs/`), `test/*.test.sh`. |
 | `.github/workflows/emulation-smoke.yml` | Nightly (07:00 UTC), every push, and manual: builds, runs `ci/smoke-run --build-fw --no-build`, uploads `logs/`. |
@@ -25,6 +25,7 @@ Submodule URLs are HTTPS and all five repos are public: no token needed anywhere
 ./docker/start -d                    # build images, create vcan0, start zenohd + calypso + all boards
 ./docker/start -d --build-fw         # also cargo-build each board (--release --features renode) first
 ./docker/start -d --no-zenoh         # boards only;  --no-build: use images already in Docker
+./docker/cockpit                     # emulation + zenohui + NERO cockpit window (--keep: leave it up)
 ./docker/sim logs -f cerberus-3      # decoded defmt logs ("[cerberus-3] 0.500244 INFO  ...")
 ./docker/sim run --rm zenohui 'VCU/**'
 COMPOSE_PROFILES=zenoh ./docker/sim down
