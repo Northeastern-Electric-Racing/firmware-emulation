@@ -169,3 +169,7 @@ Implication: keep the per-board containers for development, NERO and the smoke r
 unaffected (they assert in virtual time, so speed only changes how long a run takes). Deleting the
 old setup should wait until shepherd-3's models are faster, or car mode is accepted as slower than
 real time. Decision is the user's.
+
+**Decision (user, 2026-12-19):** keep the per-board containers for live use (NERO, zenohui, the
+smoke run and CI). The single-Renode car stays for the Robot tests. Revisit only if shepherd-3's
+models get fast enough (re-measure with `docker/car-speed`).

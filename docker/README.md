@@ -132,7 +132,7 @@ resetting) still passes. `logs/summary.txt` lists every check.
 In CI the logs are the run's `emulation-smoke-logs` artifact (kept 14 days). A run takes about 3 minutes with
 warm caches and about 13 minutes cold (mostly the Calypso image and the firmware builds).
 
-## Whole car in one Renode (car mode, trial)
+## Whole car in one Renode (car mode)
 
 The `car` service runs `renode/car.resc`: all three boards in **one** Renode, on one virtual clock,
 instead of one container per board. From outside it looks the same: CAN on `vcan0` (so Calypso,
@@ -149,10 +149,10 @@ docker/car-speed 600        # virtual vs. host time per board (1.00 = real time)
 COMPOSE_PROFILES=car,zenoh ./docker/sim down
 ```
 
-Don't run it beside the board containers (same ports and bus). It is on trial and **runs slower
-than real time** (0.34x measured; the boards share one clock and shepherd-3 is the slowest, see
+Don't run it beside the board containers (same ports and bus). It **runs slower than real time** (0.34x measured; the boards share one clock and shepherd-3 is the slowest, see
 "Measurement" in `docs/superpowers/specs/2026-12-19-robot-fault-tests-design.md`), so NERO sees a
-slow car. Use the per-board containers for real-time work.
+slow car. The per-board containers stay the live setup;
+car mode is mainly what the Robot tests use.
 `./docker/start` and `ci/smoke-run` still use the per-board containers.
 
 ## Robot tests
