@@ -15,7 +15,7 @@ and a CI smoke run. Human docs: `docker/README.md` (running, options, smoke run)
 | `docker/` | `compose.yaml`, `sim` (compose wrapper), `start` (bring-up), `cockpit` (emulation + zenohui + NERO cockpit window), `entrypoint.sh` (per-board Renode launch), `car-entrypoint.sh` + `car-speed` (single-Renode car mode: 0.34x real time, so per-board containers stay the live setup), Dockerfiles (`renode-test.Dockerfile` for robot), `zenoh/*.json5`. |
 | `robot/` | Robot Framework suites run by `renode-test` against `car.resc` (`robot/run`, results in `logs/robot/`). `stub/CanStub.cs` is TEMPORARY. |
 | `ci/` | `smoke-run` (one full run → `logs/`), `smoke-check` (pure check over `logs/`), `test/*.test.sh`. |
-| `.github/workflows/emulation-smoke.yml` | Nightly (07:00 UTC), every push, and manual: builds, runs `ci/smoke-run --build-fw --no-build`, uploads `logs/`. |
+| `.github/workflows/emulation-smoke.yml` | Nightly (07:00 UTC), every push, and manual: builds, runs `ci/smoke-run --build-fw --no-build`, then `robot/run` (no stub tests), uploads `logs/` (incl. `logs/robot/`). |
 
 Submodule URLs are HTTPS and all five repos are public: no token needed anywhere.
 
@@ -31,7 +31,7 @@ Submodule URLs are HTTPS and all five repos are public: no token needed anywhere
 COMPOSE_PROFILES=zenoh ./docker/sim down
 ci/smoke-run                         # refuses (exit 3) if the emulation is already running
 ci/test/smoke-check.test.sh && ci/test/smoke-run.test.sh
-robot/run [--build] [robot/<suite>.robot]   # Robot tests, whole car in one Renode, no vcan/ports needed
+robot/run [--build] [--with-stub] [robot/<suite>.robot]   # Robot tests, whole car in one Renode; stub tests only with --with-stub
 COMPOSE_PROFILES=car,zenoh ./docker/sim up -d car zenohd calypso   # car mode: name the services
 ```
 
@@ -68,7 +68,8 @@ Always go through `./docker/sim` (it exports `EMU_ROOT`, `H5_ROOT`, `RULES_ROOT`
 - **Robot tests assert hardware, not logs** (defmt is binary). PG15 = `sysbus.gpioG.mcuFaultPin`
   (LED observer; True = high = no fault, the pin is active low). Timeouts are virtual seconds.
 - **The DCL stub is TEMPORARY** (`robot/stub/CanStub.cs`, `Start Car With Stub`): shepherd-3 doesn't
-  send DCL (0x156) yet. The user decides when to delete it; then `Stop BMS DCL` should block only
+  send DCL (0x156) yet. Its tests are tagged `stub`; `robot/run` skips them unless `--with-stub` (user: no stub by default, never in CI). The user
+  decides when to delete it (drop the tag too); then `Stop BMS DCL` should block only
   shepherd's 0x156, not pause shepherd. See `robot/README.md`.
 - **Profiles don't exclude unprofiled services**: `COMPOSE_PROFILES=car ./docker/sim up -d` also starts
   the three board containers. Name the services. `ci/smoke-run` lists boards with

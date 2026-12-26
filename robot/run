@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Runs the Robot tests (renode-test) in Docker: the whole car in one Renode, see robot/README.md.
 #
-#   robot/run                              # every suite in robot/
-#   robot/run robot/cerberus-3-faults.robot
+#   robot/run                              # every suite in robot/, without tests tagged `stub` (what CI runs)
+#   robot/run --with-stub                  # also the tests that need a stub (robot/README.md)
+#   robot/run --with-stub robot/cerberus-3-faults.robot
 #   robot/run --build                      # (re)build the test image first
 #   robot/run -- --include req:bms-can-monitor   # extra renode-test arguments after --
 #
 # Firmware must be built first (cargo build --release --features renode); H5_ROOT / RULES_ROOT
 # point at other checkouts, as for ./docker/sim. Results: logs/robot/ (log.html, report.html,
-# robot_output.xml). Exit code is renode-test's.
+# robot_output.xml). Exit code is renode-test's, and 1 if no test ran at all.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/.." && pwd)"
@@ -16,12 +17,14 @@ sim="$root/docker/sim"
 h5="$(cd "${H5_ROOT:-$root/h5-projects-rs}" && pwd)"
 rules="$(cd "${RULES_ROOT:-$root/RulesBoards}" && pwd)"
 
-build=0; suites=(); extra=()
+build=0; stub=0; suites=(); extra=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --build)   build=1 ;;
-        --)        shift; extra=("$@"); break ;;
-        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+        --build)     build=1 ;;
+        --with-stub) stub=1 ;;
+        --)          shift; extra=("$@"); break ;;
+        -h|--help)   sed -n '2,14p' "$0"; exit 0 ;;
+        -*)          echo "error: unknown option $1 (renode-test options go after --; see --help)" >&2; exit 2 ;;
         *)         suites+=("$(cd "$(dirname "$1")" && pwd)/$(basename "$1")") ;;
     esac
     shift
@@ -57,9 +60,21 @@ if ! docker image inspect "$base" > /dev/null 2>&1; then
     "$sim" build cerberus-3
 fi
 [[ $build -eq 0 ]] || "$sim" --profile test build robot
+# No stub by default: tests tagged `stub` need traffic no emulated board sends yet.
+[[ $stub -eq 1 ]] || extra=(--exclude stub "${extra[@]}")
+out="$root/logs/robot/robot_output.xml"
+rm -f "$out"
 # CREATE_SNAPSHOT_ON_FAIL off: the custom models can't be serialized, and the failed save would
 # bury the real failure message.
-exec "$sim" --profile test run --rm robot \
+rc=0
+"$sim" --profile test run --rm robot \
     --variable "H5_ROOT:$h5" --variable "RULES_ROOT:$rules" \
     --variable CREATE_SNAPSHOT_ON_FAIL:False \
-    "${extra[@]}" "${suites[@]}"
+    "${extra[@]}" "${suites[@]}" || rc=$?
+# renode-test passes when its filters leave nothing to run: don't.
+if [[ ! -f "$out" ]] || ! grep -q '<test ' "$out"; then
+    echo "error: no test ran." >&2
+    [[ $stub -eq 1 ]] || echo "       Tests tagged stub are skipped by default; add --with-stub to run them." >&2
+    exit 1
+fi
+exit $rc

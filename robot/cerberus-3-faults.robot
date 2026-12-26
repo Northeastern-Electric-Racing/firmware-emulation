@@ -3,7 +3,7 @@ Documentation     cerberus-3 fault handling, driven through the whole car.
 ...               PG15 is the MCU fault output, active low: high = no fault, low = Faulted.
 Resource          car.resource
 Test Setup        Run Keywords    Start Car With Stub    AND    Create MCU Fault Pin Tester
-Test Tags         req:bms-can-monitor
+Test Tags         req:bms-can-monitor    stub
 
 *** Test Cases ***
 Baseline Is Clean

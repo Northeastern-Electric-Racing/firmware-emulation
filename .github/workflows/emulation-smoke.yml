@@ -1,5 +1,6 @@
 # Runs the whole emulation (cerberus-3, shepherd-3, lightning in Renode, Calypso, zenohd) for 30 s and fails on
-# clear crashes. Same script as locally: ci/smoke-run (see docker/README.md, "Smoke run (CI)").
+# clear crashes, then the Robot tests that need no stub (logs/robot/ in the same artifact). Same scripts as
+# locally: ci/smoke-run and robot/run (see docker/README.md, "Smoke run (CI)" and "Robot tests").
 name: Emulation smoke run
 
 on:
@@ -62,6 +63,18 @@ jobs:
 
       - name: Smoke run
         run: ci/smoke-run --build-fw --no-build
+
+      # Robot tests (robot/, the whole car in one Renode) on the firmware the smoke run just built.
+      # robot/run skips tests tagged `stub` (traffic no board sends yet, robot/README.md): none run in CI.
+      # The test image is layered on the Renode image loaded above; the buildx container builder
+      # can't see local images, so build it with the default (docker) builder.
+      - name: Build the Robot test image
+        if: ${{ !cancelled() }}
+        run: docker buildx build --builder default --load -f docker/renode-test.Dockerfile -t ner-renode-test:1.17.1-20261213 docker
+
+      - name: Robot tests (no stubs)
+        if: ${{ !cancelled() }}
+        run: robot/run
 
       - name: Upload logs
         if: always()

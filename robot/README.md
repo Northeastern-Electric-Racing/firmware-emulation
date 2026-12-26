@@ -23,6 +23,8 @@ Emulated tests of what the firmware must do (eventually one per competition rule
 - Start from a clean baseline and fail on it explicitly (see `Baseline Should Be Clean`), so a
   failure names the real cause.
 - Inject faults through one keyword per fault (`Stop BMS DCL`), never through the stub directly.
+- Tag every test that needs a stub `stub`. `robot/run` (and CI) skip them unless given
+  `--with-stub`, so by default only real firmware traffic is tested.
 
 ## The DCL stub (TEMPORARY)
 
@@ -30,7 +32,8 @@ shepherd-3 doesn't send the DCL message (`MaxDcCurrentCommand`, 0x156) yet, so c
 boots with `BMS_CAN_MONITOR_FAULT`. `stub/CanStub.cs` sends DCL every 100 ms on cerberus-3's
 virtual clock (`Start Car With Stub`, `Start BMS DCL`, `Stop BMS DCL` in `car.resource`).
 
-Remove it when shepherd-3 sends DCL (the team decides when): delete `stub/`, replace
+Its tests are tagged `stub`: run them with `robot/run --with-stub` (never in CI). Remove it when shepherd-3 sends DCL (the team decides
+when): delete `stub/` and the `stub` tag (the tests then run in CI), replace
 `Start Car With Stub` with `Start Car`, and make `Stop BMS DCL` / `Start BMS DCL` block and unblock
 only shepherd's 0x156 frames. Don't pause or unplug shepherd for that: cutting all its traffic
 can raise other faults and hide which one fired.
