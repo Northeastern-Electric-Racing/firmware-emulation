@@ -209,6 +209,7 @@ robot/run --build                        # first time: build ner-renode-test (la
 robot/run                                # every suite in robot/, no stub (what CI runs)
 robot/run --with-stub                    # also the tests that need a stub (robot/README.md)
 robot/run --with-stub robot/cerberus-3-faults.robot   # one suite
+robot/run --with-stub --jobs 8              # one container per suite, up to 8 at once; results merged
 robot/run -- --include req:bms-can-monitor   # extra renode-test arguments after --
 ```
 

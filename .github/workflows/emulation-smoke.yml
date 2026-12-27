@@ -19,7 +19,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,7 +74,7 @@ jobs:
 
       - name: Robot tests (no stubs)
         if: ${{ !cancelled() }}
-        run: robot/run
+        run: robot/run --jobs 3
 
       - name: Upload logs
         if: always()

@@ -31,7 +31,7 @@ Submodule URLs are HTTPS and all five repos are public: no token needed anywhere
 COMPOSE_PROFILES=zenoh ./docker/sim down
 ci/smoke-run                         # refuses (exit 3) if the emulation is already running
 ci/test/smoke-check.test.sh && ci/test/smoke-run.test.sh
-robot/run [--build] [--with-stub] [robot/<suite>.robot]   # Robot tests, whole car in one Renode; stub tests only with --with-stub
+robot/run [--build] [--with-stub] [--jobs N] [robot/<suite>.robot]   # Robot tests, whole car in one Renode; stub tests only with --with-stub
 COMPOSE_PROFILES=car,zenoh ./docker/sim up -d car zenohd calypso   # car mode: name the services
 ```
 
@@ -67,6 +67,9 @@ Always go through `./docker/sim` (it exports `EMU_ROOT`, `H5_ROOT`, `RULES_ROOT`
   each machine is selected. `car.robot`'s `Each Board Resets To Its Own Firmware` guards this.
 - **Robot tests assert hardware, not logs** (defmt is binary). PG15 = `sysbus.gpioG.mcuFaultPin`
   (LED observer; True = high = no fault, the pin is active low). Timeouts are virtual seconds.
+- **Rule tests** (`robot/rules-*.robot`, tags `rule:EV...`) report firmware that breaks a rule as skipped
+  via `Known Gap`; fixing the firmware makes that test fail until the wrapper is removed. Injecting CAN
+  means tag `stub`. Robot variables are case-insensitive. See `robot/README.md`.
 - **The DCL stub is TEMPORARY** (`robot/stub/CanStub.cs`, `Start Car With Stub`): shepherd-3 doesn't
   send DCL (0x156) yet. Its tests are tagged `stub`; `robot/run` skips them unless `--with-stub` (user: no stub by default, never in CI). The user
   decides when to delete it (drop the tag too); then `Stop BMS DCL` should block only

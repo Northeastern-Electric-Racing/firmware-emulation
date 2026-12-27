@@ -1,0 +1,5 @@
+// Observer only: PD2 drives the ready-to-drive horn (active high).
+rtdsPin: Miscellaneous.LED @ gpioD 2
+
+gpioD:
+    2 -> rtdsPin@0

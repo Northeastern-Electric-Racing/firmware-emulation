@@ -5,6 +5,7 @@
 #   robot/run --with-stub                  # also the tests that need a stub (robot/README.md)
 #   robot/run --with-stub robot/cerberus-3-faults.robot
 #   robot/run --build                      # (re)build the test image first
+#   robot/run --jobs 4                     # up to 4 suites at once, each in its own container
 #   robot/run -- --include req:bms-can-monitor   # extra renode-test arguments after --
 #
 # Firmware must be built first (cargo build --release --features renode); H5_ROOT / RULES_ROOT
@@ -17,13 +18,15 @@ sim="$root/docker/sim"
 h5="$(cd "${H5_ROOT:-$root/h5-projects-rs}" && pwd)"
 rules="$(cd "${RULES_ROOT:-$root/RulesBoards}" && pwd)"
 
-build=0; stub=0; suites=(); extra=()
+build=0; stub=0; jobs=1; suites=(); extra=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --build)     build=1 ;;
         --with-stub) stub=1 ;;
+        --jobs)      jobs="${2:-}"; shift
+                     [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "error: --jobs needs a number" >&2; exit 2; } ;;
         --)          shift; extra=("$@"); break ;;
-        -h|--help)   sed -n '2,14p' "$0"; exit 0 ;;
+        -h|--help)   sed -n '2,15p' "$0"; exit 0 ;;
         -*)          echo "error: unknown option $1 (renode-test options go after --; see --help)" >&2; exit 2 ;;
         *)         suites+=("$(cd "$(dirname "$1")" && pwd)/$(basename "$1")") ;;
     esac
@@ -66,11 +69,38 @@ out="$root/logs/robot/robot_output.xml"
 rm -f "$out"
 # CREATE_SNAPSHOT_ON_FAIL off: the custom models can't be serialized, and the failed save would
 # bury the real failure message.
-rc=0
-"$sim" --profile test run --rm robot \
-    --variable "H5_ROOT:$h5" --variable "RULES_ROOT:$rules" \
-    --variable CREATE_SNAPSHOT_ON_FAIL:False \
-    "${extra[@]}" "${suites[@]}" || rc=$?
+run_tests() { # working directory, suites...
+    local dir="$1"; shift
+    "$sim" --profile test run --rm $tty --workdir "$dir" robot \
+        --variable "H5_ROOT:$h5" --variable "RULES_ROOT:$rules" \
+        --variable CREATE_SNAPSHOT_ON_FAIL:False \
+        "${extra[@]}" "$@"
+}
+rc=0; tty=
+if [[ $jobs -eq 1 || ${#suites[@]} -eq 1 ]]; then
+    run_tests "$root/logs/robot" "${suites[@]}" || rc=$?
+else
+    # One container per suite (they share no ports), results in logs/robot/suites/<suite>/, then
+    # merged into the usual files.
+    outs=(); pids=(); tty=-T
+    for s in "${suites[@]}"; do
+        dir="$root/logs/robot/suites/$(basename "$s" .robot)"
+        mkdir -p "$dir"; rm -f "$dir/robot_output.xml"
+        while [[ $(jobs -rp | wc -l) -ge $jobs ]]; do wait -n || true; done
+        run_tests "$dir" "$s" > "$dir/output.txt" 2>&1 &
+        pids+=($!); outs+=("$dir")
+    done
+    for i in "${!pids[@]}"; do
+        suite_rc=0; wait "${pids[$i]}" || suite_rc=$?
+        echo "==> $(basename "${outs[$i]}"): exit $suite_rc"
+        grep -E 'Finished test|║' "${outs[$i]}/output.txt" || true
+        [[ $suite_rc -eq 0 ]] || rc=1
+    done
+    xmls=(); for d in "${outs[@]}"; do [[ ! -f "$d/robot_output.xml" ]] || xmls+=("$d/robot_output.xml"); done
+    # rebot's exit code is the number of failed tests, which rc already covers.
+    [[ ${#xmls[@]} -eq 0 ]] || "$sim" --profile test run --rm -T --entrypoint rebot robot \
+        --name Robot --output robot_output.xml "${xmls[@]}" || true
+fi
 # renode-test passes when its filters leave nothing to run: don't.
 if [[ ! -f "$out" ]] || ! grep -q '<test ' "$out"; then
     echo "error: no test ran." >&2

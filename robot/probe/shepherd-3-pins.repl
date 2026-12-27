@@ -1,0 +1,5 @@
+// Observer only: PG15 is the BMS fault output (active low: low = fault, opens the shutdown circuit).
+bmsFaultPin: Miscellaneous.LED @ gpioG 15
+
+gpioG:
+    15 -> bmsFaultPin@0
